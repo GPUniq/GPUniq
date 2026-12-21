@@ -42,7 +42,7 @@ from .payments import Payments
 from .settings import Settings
 from .volumes import Volumes
 
-__version__ = "2.0.1"
+__version__ = "3.6.0"
 __all__ = [
     "GPUniq",
     "GPUniqError",

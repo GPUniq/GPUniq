@@ -1,6 +1,7 @@
 """Instances — manage rented GPU instances."""
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Union
+from uuid import UUID
 
 
 class Instances:
@@ -11,9 +12,12 @@ class Instances:
 
     # ── List ─────────────────────────────────────────────────────────
 
-    def list(self, *, page: int = 1, page_size: int = 20) -> Dict[str, Any]:
-        """List your active instances."""
-        return self._c.get("/instances/my", params={"page": page, "page_size": page_size})
+    def list(self, *, page: int = 1, page_size: int = 20, active_only: bool = False) -> Dict[str, Any]:
+        """Set active_only to omit stopped, stopping and failed rentals before pagination."""
+        params: Dict[str, Any] = {"page": page, "page_size": page_size}
+        if active_only:
+            params["active_only"] = True
+        return self._c.get("/instances/my", params=params)
 
     def list_archived(self, *, page: int = 1, page_size: int = 20) -> Dict[str, Any]:
         """List archived (deleted) instances."""
@@ -47,9 +51,18 @@ class Instances:
         """Stop a running instance."""
         return self._c.post(f"/instances/{task_id}/stop")
 
-    def delete(self, task_id: int) -> Dict[str, Any]:
-        """Delete an instance permanently."""
-        return self._c.delete(f"/instances/{task_id}")
+    def delete(self, task_id: Union[int, str, UUID]) -> Dict[str, Any]:
+        """Cancel a pending UUID or release a numeric rental ID."""
+        value = str(task_id)
+        if not value.isdecimal():
+            value = str(UUID(value))
+        return self._c.delete(f"/instances/{value}")
+
+    def renew_lease(self, task_id: int, lease_seconds: int) -> Dict[str, Any]:
+        """Enable or extend a time-limited rental. It stops automatically if renewals cease."""
+        return self._c.put(
+            f"/instances/{int(task_id)}/lease", json={"lease_seconds": lease_seconds}
+        )
 
     # ── Logs & SLA ───────────────────────────────────────────────────
 
