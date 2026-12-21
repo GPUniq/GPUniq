@@ -114,24 +114,21 @@ class Marketplace:
         disk_gb: Optional[int] = None,
         web_ports: Optional[Dict[str, int]] = None,
         volume_id: Optional[int] = None,
+        idempotency_key: Optional[str] = None,
+        startup_timeout_seconds: Optional[int] = None,
+        lease_seconds: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Create a GPU rental order (synchronous)."""
-        body = {
-            "agent_id": agent_id,
-            "gpu_required": gpu_required,
-            "pricing_type": pricing_type,
-        }
-        if docker_image is not None:
-            body["docker_image"] = docker_image
-        if ssh_key_ids is not None:
-            body["ssh_key_ids"] = ssh_key_ids
-        if disk_gb is not None:
-            body["disk_gb"] = disk_gb
-        if web_ports is not None:
-            body["web_ports"] = web_ports
-        if volume_id is not None:
-            body["volume_id"] = volume_id
-        return self._c.post("/marketplace/order", json=body)
+        """Create a rental. Supplying a key, deadline or lease returns a pollable job."""
+        controls = (idempotency_key, startup_timeout_seconds, lease_seconds)
+        path = "/marketplace/order"
+        if any(value is not None for value in controls):
+            path += "/async"
+        return self._submit(
+            path, agent_id, gpu_required, pricing_type, docker_image=docker_image,
+            ssh_key_ids=ssh_key_ids, disk_gb=disk_gb, web_ports=web_ports, volume_id=volume_id,
+            idempotency_key=idempotency_key, startup_timeout_seconds=startup_timeout_seconds,
+            lease_seconds=lease_seconds,
+        )
 
     def create_order_async(
         self,
@@ -144,24 +141,28 @@ class Marketplace:
         disk_gb: Optional[int] = None,
         web_ports: Optional[Dict[str, int]] = None,
         volume_id: Optional[int] = None,
+        idempotency_key: Optional[str] = None,
+        startup_timeout_seconds: Optional[int] = None,
+        lease_seconds: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Create a GPU rental order (async — returns job_id for polling)."""
+        """Return a job receipt. Reuse the same key and payload on transport retries."""
+        return self._submit(
+            "/marketplace/order/async", agent_id, gpu_required, pricing_type,
+            docker_image=docker_image, ssh_key_ids=ssh_key_ids, disk_gb=disk_gb,
+            web_ports=web_ports, volume_id=volume_id, idempotency_key=idempotency_key,
+            startup_timeout_seconds=startup_timeout_seconds, lease_seconds=lease_seconds,
+        )
+
+    def _submit(
+        self, path: str, agent_id: int, gpu_required: int, pricing_type: str, **options: Any
+    ) -> Dict[str, Any]:
         body = {
             "agent_id": agent_id,
             "gpu_required": gpu_required,
             "pricing_type": pricing_type,
+            **{name: value for name, value in options.items() if value is not None},
         }
-        if docker_image is not None:
-            body["docker_image"] = docker_image
-        if ssh_key_ids is not None:
-            body["ssh_key_ids"] = ssh_key_ids
-        if disk_gb is not None:
-            body["disk_gb"] = disk_gb
-        if web_ports is not None:
-            body["web_ports"] = web_ports
-        if volume_id is not None:
-            body["volume_id"] = volume_id
-        return self._c.post("/marketplace/order/async", json=body)
+        return self._c.post(path, json=body)
 
     def get_order_status(self, job_id: str) -> Dict[str, Any]:
         """Poll async order creation status."""
