@@ -93,6 +93,38 @@ order = client.marketplace.create_order(
 )
 ```
 
+#### Reliable orders for automation
+
+Persist a unique operation key and the full request **before** sending. Reuse both after
+an interrupted response or 524. The API returns the same job for at least 24 hours.
+A different payload with the same key returns 409. Use a personal API key.
+
+```python
+# Use a new key for each independent rental.
+receipt = client.marketplace.create_order_async(
+    agent_id=offer_id, pricing_type="minute", docker_image=image,
+    idempotency_key=saved_operation_key, startup_timeout_seconds=360, lease_seconds=300,
+)
+job_id = receipt["job_id"]
+state = client.marketplace.get_order_status(job_id)
+if state["status"] == "completed":
+    task_id = state["result_data"]["order_id"]
+    client.instances.renew_lease(task_id, lease_seconds=300)
+active = client.instances.list(active_only=True)
+```
+
+Poll every few seconds while the state is `pending`, `creating` or `waiting_instance`.
+Use `client.instances.delete(job_id)` to cancel. If completion won the race, poll the
+same job and release its numeric ID with `client.instances.delete(task_id)`. A failed,
+cancelled or timed-out job requires a fresh key for a new attempt.
+
+Set a startup budget of 30–3600 seconds shorter than your controller timeout. A
+keyed order defaults to 420 seconds. A lease is optional and lasts 60–86400 seconds
+from allocation or renewal. Renew well before expiry while work continues, for
+example every minute for a 300-second lease. Lost heartbeats also stop busy machines.
+After an idle window, stop renewing to release capacity or explicitly delete the rental.
+Existing synchronous calls without the new options keep their original response.
+
 ### 2. GPU Dex-Cloud — deploy by GPU type
 
 Say which GPU you want and how many — GPUniq picks the best available machine and provisions it automatically.
